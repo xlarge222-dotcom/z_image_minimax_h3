@@ -1995,71 +1995,6 @@
         async function generateSingleZImageVariant(baseEnPrompt, variantIdx) {
             const aspectMeta = getAspectMeta(selectedAspect);
             const preset = BATCH_VARIANT_PRESETS[variantIdx] || BATCH_VARIANT_PRESETS[0];
-            const variantPrompt = variantIdx === 0
-                ? `${baseEnPrompt}, layout format: ${aspectMeta.id} (${aspectMeta.label})`
-                : `${baseEnPrompt.replace(/\s+--ar\s+\S+$/, '')}, ${preset.promptSuffix}, layout format: ${aspectMeta.id} (${aspectMeta.label}) --ar ${aspectMeta.apiRatio}`;
-
-            const apiKey = getGeminiApiKey();
-            if (!apiKey) {
-                if (variantIdx === 0) {
-                    showToast('⚠️ 尚未設定 API Key，請點右上角「設定 API Key」', 'warning');
-                }
-                return buildCanvasPreviewDataUrl(variantIdx, preset.label, '尚未填入 Gemini API Key（請點右上角設定）');
-            }
-
-            const parts = [{ text: variantPrompt }];
-            if (faceLockData.enabled && faceLockData.data && faceLockData.data.startsWith('data:image')) {
-                const b64 = faceLockData.data.split(',')[1];
-                const mime = faceLockData.data.match(/data:(.*?);/)?.[1] || 'image/png';
-                parts.push({ inlineData: { mimeType: mime, data: b64 } });
-            }
-            if (layoutColorRefData.data && layoutColorRefData.data.startsWith('data:image') && (layoutColorRefData.useColor || layoutColorRefData.useLayout)) {
-                const b64 = layoutColorRefData.data.split(',')[1];
-                const mime = layoutColorRefData.data.match(/data:(.*?);/)?.[1] || 'image/png';
-                parts.push({ inlineData: { mimeType: mime, data: b64 } });
-            }
-
-            // 依序嘗試可用的 Gemini 生圖模型，確保個人 API Key 與預覽環境皆可運作
-            const imageModels = [
-                'gemini-2.5-flash-image-preview',
-                'gemini-2.0-flash-exp-image-generation',
-                'gemini-3.1-flash-image'
-            ];
-            let lastErrMsg = '';
-
-            for (const modelName of imageModels) {
-                try {
-                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
-                    const res = await fetchWithRetry(apiUrl, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            contents: [{ role: "user", parts }],
-                            generationConfig: {
-                                responseModalities: ["IMAGE", "TEXT"],
-                                imageConfig: { aspectRatio: aspectMeta.apiRatio }
-                            }
-                        })
-                    }, 0);
-                    const imgPart = res?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-                    if (imgPart?.inlineData?.data) {
-                        return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
-                    }
-                    lastErrMsg = `${modelName}: 未回傳圖片（可能為安全審核攔截）`;
-                } catch (err) {
-                    lastErrMsg = `${modelName}: ${err?.message || '未知錯誤'}`;
-                }
-            }
-
-            if (variantIdx === 0) {
-                showToast(`❌ 生圖失敗：${lastErrMsg}`, 'warning');
-            }
-            return buildCanvasPreviewDataUrl(variantIdx, preset.label, lastErrMsg);
-        }
-
-        async function generateSingleZImageVariant(baseEnPrompt, variantIdx) {
-            const aspectMeta = getAspectMeta(selectedAspect);
-            const preset = BATCH_VARIANT_PRESETS[variantIdx] || BATCH_VARIANT_PRESETS[0];
             const cleanEnPrompt = baseEnPrompt.replace(/\s+--ar\s+\S+$/, '').trim();
             const variantPrompt = variantIdx === 0
                 ? `${cleanEnPrompt}, layout format: ${aspectMeta.id} (${aspectMeta.label})`
@@ -2068,7 +2003,7 @@
             const apiKey = getGeminiApiKey();
             let lastErrMsg = '';
 
-            // 1. 若有設定 Gemini API Key，優先嘗試 Gemini 影像模型
+            // 1. 若有設定 Gemini API Key，優先嘗試 Gemini 影像模型（若遇到 limit: 0 會自動靜默跳過）
             if (apiKey) {
                 const parts = [{ text: `${variantPrompt} --ar ${aspectMeta.apiRatio}` }];
                 if (faceLockData.enabled && faceLockData.data && faceLockData.data.startsWith('data:image')) {
@@ -2109,6 +2044,10 @@
                         lastErrMsg = `${modelName}: 未回傳圖片`;
                     } catch (err) {
                         lastErrMsg = `${modelName}: ${err?.message || '未知錯誤'}`;
+                        // 免費方案無額度時直接跳出，立即交給免費 Flux 引擎
+                        if (String(lastErrMsg).includes('limit: 0') || String(lastErrMsg).includes('Quota exceeded')) {
+                            break;
+                        }
                     }
                 }
             }
@@ -2116,7 +2055,7 @@
             // 2. 自動備援：切換至免費免 API Key 的 Pollinations.ai (Flux) 生圖引擎
             try {
                 if (variantIdx === 0) {
-                    showToast('🆓 Gemini 無生圖額度，已自動切換免費 Flux 引擎生成真實圖片！', 'info');
+                    showToast('🆓 已自動切換免費 Flux 引擎生成真實圖片！', 'info');
                 }
                 const seed = Math.floor(Math.random() * 999999) + variantIdx * 137;
                 const w = Math.min(1024, Math.max(512, Math.round(aspectMeta.w / 64) * 64));
@@ -2139,9 +2078,9 @@
             } catch (_) {}
 
             if (variantIdx === 0) {
-                showToast(`❌ 生圖失敗：${lastErrMsg || '免費引擎連線逾時'}`, 'warning');
+                showToast(`❌ 免費引擎連線逾時，請稍後再試`, 'warning');
             }
-            return buildCanvasPreviewDataUrl(variantIdx, preset.label, lastErrMsg || '免費備援引擎連線逾時，請稍後再試');
+            return buildCanvasPreviewDataUrl(variantIdx, preset.label, '免費備援引擎連線逾時，請稍後再試');
         }
 
         function selectBatchVariant(idx) {
