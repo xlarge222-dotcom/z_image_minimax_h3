@@ -1088,6 +1088,9 @@
                     <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition-all">
                         申請免費 Key ↗
                     </a>
+                    <button type="button" id="btnTestApiKey" onclick="testLocalApiKey()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all">
+                        測試連線
+                    </button>
                     <button type="button" onclick="saveLocalApiKey()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all">
                         儲存金鑰
                     </button>
@@ -1103,6 +1106,618 @@
         // =========================================================================
         // 1. GLOBAL STATE & DATASETS
         // =========================================================================
+        let currentEngine = 'z-image';
+        let selectedAspect = '16:9';
+        let zSteps = 8;
+        let zCfg = 0.0;
+        let batchGachaCount = 1;
+        let currentBatchVariants = [];
+        let batchViewMode = 'single';
+
+        let h3TaskMode = 'T2VA (文生影音)';
+        let h3Duration = 8;
+        let h3CameraMove = '緩慢推進 (Slow push in)';
+        let h3Shots = [
+            { id: 1, time: '00:00.000', desc: '主體站立於窗前，鏡頭緩慢推進展現自然神態與光影層次' },
+            { id: 2, time: '00:04.000', desc: '微風吹拂髮絲與衣角，角色微微轉頭對鏡頭柔和微笑' }
+        ];
+        let h3PlayInterval = null;
+        let h3PlaySec = 0;
+
+        let versions = [];
+        let activeVersionIndex = 0;
+        let lockedFacts = [];
+
+        // Z-Image Poster Layout & Brand Color Palettes
+        let zImagePosterLayout = '';
+        let zImageColorPalette = '';
+        const ZIMAGE_POSTER_LAYOUTS = [
+            { id: 'top-hero', z: '上方留白大標題', e: 'clean negative space at top for bold headline title, subject anchored in lower two-thirds' },
+            { id: 'left-text-right-img', z: '左文右圖', e: 'split editorial layout with clear text space on left and hero subject on right' },
+            { id: 'magazine-cover', z: '雜誌封面式', e: 'high-fashion magazine cover layout with centered masthead and framed portrait' },
+            { id: 'bottom-subtitle', z: '底部電影字幕', e: 'cinematic widescreen composition with crisp subtitle zone at the bottom' }
+        ];
+        const ZIMAGE_COLOR_PALETTES = [
+            { id: 'tech-blue-gold', z: '科技藍金', e: 'navy blue and metallic gold corporate color palette' },
+            { id: 'warm-sunset', z: '暖陽橘白', e: 'warm sunset orange, cream white and amber color palette' },
+            { id: 'morandi-green', z: '莫蘭迪綠', e: 'soft morandi sage green, warm beige and charcoal palette' },
+            { id: 'cyber-neon', z: '暗黑霓虹', e: 'dark slate background with cyan and magenta neon accents' }
+        ];
+
+        // Multi-Role Interaction & Framing
+        let pwMultiRoleRelation = '';
+        const PW_MULTI_ROLE_RELATIONS = [
+            { id: 'side-by-side-smile', z: '並肩微笑合照', e: 'standing side by side smiling warmly at the camera' },
+            { id: 'back-to-back', z: '背靠背酷炫站立', e: 'standing back to back in dramatic heroic poses' },
+            { id: 'face-to-face-talk', z: '面對面交談', e: 'facing each other in natural lively conversation' },
+            { id: 'walking-together', z: '並肩散步前行', e: 'walking together down the path looking relaxed' },
+            { id: 'selfie-together', z: '一起開心自拍', e: 'leaning in close together taking a cheerful selfie' }
+        ];
+
+        // 7 Aspect Ratio & Layout Options
+        const ASPECT_LAYOUT_OPTIONS = [
+            { id: '16:9', code: '16:9', label: '橫式簡報/螢幕', icon: 'rect-h', w: 1280, h: 720, apiRatio: '16:9' },
+            { id: '4:3', code: '4:3', label: '標準橫式', icon: 'rect-h', w: 1024, h: 768, apiRatio: '4:3' },
+            { id: '1:1', code: '1:1', label: '正方形社群', icon: 'square', w: 1024, h: 1024, apiRatio: '1:1' },
+            { id: '4:5', code: '4:5', label: '直式海報/IG', icon: 'rect-v', w: 896, h: 1120, apiRatio: '3:4' },
+            { id: '9:16', code: '9:16', label: '手機滿版直式', icon: 'rect-v', w: 720, h: 1280, apiRatio: '9:16' },
+            { id: 'a4_v', code: 'a4_v', label: 'A4 直式文件', icon: 'doc-v', w: 840, h: 1188, apiRatio: '3:4' },
+            { id: 'a4_h', code: 'a4_h', label: 'A4 橫式文件', icon: 'doc-h', w: 1188, h: 840, apiRatio: '4:3' }
+        ];
+        function getAspectMeta(id) {
+            return ASPECT_LAYOUT_OPTIONS.find(r => r.id === id) || ASPECT_LAYOUT_OPTIONS[0];
+        }
+
+        // Common Constraints Quick Selectors (11 items)
+        const COMMON_CONSTRAINTS = [
+            { id: 'zh_tw', z: '使用繁體中文', e: 'use Traditional Chinese text only', checked: true },
+            { id: 'no_extra_data', z: '不自行增加資料', e: 'do not invent or hallucinate extra facts', checked: true },
+            { id: 'no_alter_data', z: '不改變原始數據', e: 'keep all original numbers and dates accurate', checked: true },
+            { id: 'no_clutter', z: '避免畫面過度擁擠', e: 'clean uncluttered composition with breathing room', checked: true },
+            { id: 'asian_workplace', z: '人物以亞洲職場為主', e: 'featuring East Asian professionals in realistic workplace settings', checked: true },
+            { id: 'no_ai_robot', z: '不使用 AI 機器人形象', e: 'no sci-fi AI robot figures or glowing humanoids', checked: false },
+            { id: 'no_scifi', z: '避免科幻浮誇元素', e: 'avoid exaggerated sci-fi holograms or neon clutter', checked: false },
+            { id: 'high_contrast_text', z: '文字排版高對比易讀', e: 'high contrast crisp legible typography', checked: false },
+            { id: 'bold_title', z: '主標題加大突出', e: 'oversized prominent main headline', checked: false },
+            { id: 'safe_margin', z: '保留適當留白邊界', e: 'generous safe margins and negative space', checked: false },
+            { id: 'no_logo', z: '不自行產生公司 Logo', e: 'do not generate fake company logos or watermarks', checked: false }
+        ];
+
+        // Section 9: Layout & Color Palette Reference Image State
+        const LAYOUT_REF_LEVELS = {
+            1: { label: '等級 1｜創意延伸 (極低)', en: 'very loose creative inspiration' },
+            2: { label: '等級 2｜輕度參考', en: 'subtle light reference influence' },
+            3: { label: '等級 3｜中度平衡 (預設)', en: 'balanced moderate alignment' },
+            4: { label: '等級 4｜深度跟隨', en: 'strong structural and tonal alignment' },
+            5: { label: '等級 5｜高度對齊 (極高)', en: 'strict high-fidelity layout and color match' }
+        };
+        let layoutColorRefData = {
+            data: null,
+            useColor: true,
+            useLayout: true,
+            level: 3
+        };
+
+        // 24 Creation Styles (4 Categories)
+        let activeStyleCategory = 'ALL';
+        let selectedStyleIds = ['photo_portrait'];
+        const CREATION_STYLES = [
+            // Photo (6)
+            { id: 'photo_portrait', cat: 'photo', z: '真人寫實人像攝影', e: 'photorealistic portrait photography, natural skin texture' },
+            { id: 'photo_studio', cat: 'photo', z: '商業棚拍產品攝影', e: 'commercial studio product photography, softbox lighting' },
+            { id: 'photo_film', cat: 'photo', z: '日系清新膠片攝影', e: 'Japanese airy 35mm film photography, Fujifilm tones' },
+            { id: 'photo_street', cat: 'photo', z: '街頭紀實人文攝影', e: 'candid street documentary photography, Leica look' },
+            { id: 'photo_fashion', cat: 'photo', z: '時尚雜誌大片攝影', e: 'high-fashion magazine editorial photography' },
+            { id: 'photo_cinema', cat: 'photo', z: '電影劇照質感攝影', e: 'cinematic film still, anamorphic lens, color graded' },
+            // Anime (6)
+            { id: 'anime_jp', cat: 'anime', z: '日系二次元動漫', e: 'high quality Japanese anime illustration, clean lineart' },
+            { id: 'anime_ghibli', cat: 'anime', z: '吉卜力水彩動畫風', e: 'Studio Ghibli inspired watercolor anime background' },
+            { id: 'anime_cel', cat: 'anime', z: '賽璐珞經典動畫風', e: '1990s cel-shaded classic anime style' },
+            { id: 'anime_shinkai', cat: 'anime', z: '新海誠光影動漫風', e: 'Makoto Shinkai style vivid sky and luminous lighting anime' },
+            { id: 'anime_webtoon', cat: 'anime', z: '唯美韓系條漫風', e: 'Korean webtoon aesthetic digital art' },
+            { id: 'anime_cyber', cat: 'anime', z: '賽博龐克動漫風', e: 'cyberpunk anime aesthetic with neon reflections' },
+            // Illustration (6)
+            { id: 'illus_digital', cat: 'illus', z: '唯美數位插畫', e: 'exquisite digital concept art illustration' },
+            { id: 'illus_watercolor', cat: 'illus', z: '溫馨繪本水彩插畫', e: 'warm storybook watercolor illustration' },
+            { id: 'illus_vector', cat: 'illus', z: '扁平向量商務插畫', e: 'clean flat vector corporate illustration' },
+            { id: 'illus_ink', cat: 'illus', z: '中國水墨國風插畫', e: 'traditional Chinese ink wash painting illustration' },
+            { id: 'illus_oil', cat: 'illus', z: '油畫厚塗藝術', e: 'impasto oil painting with rich visible brushstrokes' },
+            { id: 'illus_ukiyoe', cat: 'illus', z: '日系浮世繪版畫', e: 'Japanese ukiyo-e woodblock print style' },
+            // 3D & Business (6)
+            { id: '3d_pixar', cat: '3d', z: 'Pixar 3D 動畫渲染', e: 'Pixar-style 3D animated character render' },
+            { id: '3d_octane', cat: '3d', z: 'Octane 3D 材質渲染', e: 'Octane render 3D realism, ray tracing' },
+            { id: '3d_clay', cat: '3d', z: '黏土定格動畫', e: 'handcrafted claymation stop-motion style' },
+            { id: '3d_corp', cat: '3d', z: '企業專業質感', e: 'sleek modern corporate presentation visual design' },
+            { id: '3d_minimal', cat: '3d', z: '極簡留白美學', e: 'minimalist aesthetic design with abundant negative space' },
+            { id: '3d_infographic', cat: '3d', z: '資訊圖表排版', e: 'clean structured infographic layout design' }
+        ];
+
+        // Face ID Lock State
+        let faceLockData = {
+            enabled: false,
+            data: null,
+            lockMode: 'face-only',
+            weight: 0.85,
+            charName: '',
+            traitsZh: '',
+            traitsEn: ''
+        };
+
+        // Body Metrics & Gender/Age State
+        let bodyMetricsEnabled = false;
+        let includeGenderAgeInPrompt = true;
+        let bodyGender = 'female';
+        let bodyAge = 24;
+        let bodyHeight = 165;
+        let bodyCup = 'C';
+        let bodyBust = 84;
+        let bodyWaist = 60;
+        let bodyHip = 88;
+        let includeCupInPrompt = true;
+        let includeBwhInPrompt = true;
+
+        const AGE_STAGE_PRESETS = [
+            { id: 'child', z: '👶 幼童 (6歲)', age: 6, h: 115 },
+            { id: 'teen', z: '🎒 少年少女 (15歲)', age: 15, h: 162 },
+            { id: 'young', z: '🧑 青年成人 (24歲)', age: 24, h: 168 },
+            { id: 'middle', z: '💼 熟齡中年 (45歲)', age: 45, h: 170 },
+            { id: 'senior', z: '🧓 銀髮長者 (75歲)', age: 75, h: 164 }
+        ];
+
+        const BODY_PRESETS = [
+            { id: 'balanced', z: '標準勻稱', h: 165, cup: 'C', b: 84, w: 60, hip: 88 },
+            { id: 'petite', z: '嬌小玲瓏', h: 153, cup: 'B', b: 78, w: 56, hip: 82 },
+            { id: 'slender', z: '纖細高挑', h: 175, cup: 'B', b: 82, w: 58, hip: 86 },
+            { id: 'curvy', z: '豐滿曲線', h: 166, cup: 'E', b: 92, w: 62, hip: 94 },
+            { id: 'athletic', z: '運動健美', h: 170, cup: 'C', b: 86, w: 64, hip: 90 },
+            { id: 'model', z: '模特九頭身', h: 178, cup: 'C', b: 86, w: 59, hip: 89 }
+        ];
+
+        // Custom Outfits & Character Presets Storage
+        let customOutfitsList = [];
+        try {
+            const saved = JSON.parse(localStorage.getItem('pw_custom_outfits') || '[]');
+            if (Array.isArray(saved)) customOutfitsList = saved;
+        } catch (_) {}
+
+        let characterPresetsList = [];
+        try {
+            const saved = JSON.parse(localStorage.getItem('pw_char_presets') || '[]');
+            if (Array.isArray(saved)) characterPresetsList = saved;
+        } catch (_) {}
+
+        function saveCustomOutfitsStorage() {
+            try { localStorage.setItem('pw_custom_outfits', JSON.stringify(customOutfitsList)); } catch (_) {}
+        }
+
+        function saveCharacterPresetsStorage() {
+            try { localStorage.setItem('pw_char_presets', JSON.stringify(characterPresetsList)); } catch (_) {}
+        }
+
+        // 10-Stage Prompt Workshop Data
+        const PW_RAW = {
+            roles: `女學生|a high school girl in school uniform
+男學生|a high school boy in school uniform
+女執行長|a confident female CEO
+工程師|an engineer with tools
+設計師|a creative designer
+魔法師|a wizard casting spells
+武士|a samurai with a katana
+太空人|an astronaut in a spacesuit
+咖啡師|a barista
+貓耳少女|a cat-eared girl
+狐狸獸人|a fox beastman with a fluffy tail
+機器人|a humanoid robot
+偵探|a detective in a trench coat
+醫生|a doctor in a white coat
+偶像歌手|a pop idol on stage
+小提琴家|a musician with a violin
+攝影師|a photographer with a camera
+廚師|a chef in whites
+騎士|a knight in plate armor
+精靈|an elf with pointed ears`,
+            body: `標準勻稱身材|well-proportioned balanced figure
+嬌小玲瓏|petite slender stature
+纖細高挑|tall slender figure
+豐滿曲線|curvy hourglass figure
+運動健美|athletic toned physique
+模特九頭身|tall runway model proportions
+修長雙腿|long slender legs
+優雅天鵝頸|graceful slender neck`,
+            outfits: `白色西裝外套|a white tailored blazer
+水手服|a sailor school uniform
+連帽衛衣|a casual hoodie
+風衣|a classic trench coat
+針織毛衣|a cozy knit sweater
+白襯衫|a crisp white button-up shirt
+連身洋裝|a flowing sundress
+晚禮服|an elegant evening gown
+和服|a traditional kimono
+旗袍|a modern qipao
+賽博龐克夾克|a cyberpunk jacket with glowing trim
+板甲|medieval plate armor
+魔法長袍|wizard robes
+單眼相機|a DSLR camera
+全息平板|a glowing holographic tablet
+咖啡杯|a ceramic coffee cup
+珍珠奶茶|a cup of bubble tea
+耳機|sleek headphones
+雨傘|a clear umbrella
+日本刀|a katana`,
+            emotions: `溫柔微笑|a gentle smile
+燦爛笑容|a radiant bright smile
+自信|a confident look
+平靜|a calm serene expression
+專注|a focused concentrated expression
+認真|a serious determined look
+害羞微笑|a shy smile
+驚訝|a surprised expression
+憂鬱|a melancholic expression
+俏皮眨眼|playfully winking
+開懷大笑|laughing heartily
+銳利眼神|a sharp piercing gaze`,
+            actions: `站立不動|standing poised
+緩慢行走|walking slowly
+回眸|glancing back over the shoulder
+走向鏡頭|walking toward the camera
+奔跑|running dynamically
+坐下沉思|sitting thoughtfully
+啜飲咖啡|sipping coffee
+滑手機|scrolling on a smartphone
+操作平板|using a digital tablet
+揮手微笑|waving with a smile
+比 YA|making a peace sign
+眺望遠方|gazing into the distance
+衣角隨風擺動|clothes fluttering in the breeze
+轉身離開|turning and walking away`,
+            envs: `現代玻璃辦公室|a modern glass office overlooking the city
+學校屋頂|a school rooftop
+咖啡廳|a cozy minimalist cafe
+海邊沙灘|a scenic sandy beach
+霓虹夜街|a neon-lit night street in Tokyo
+櫻花樹下|under blooming cherry blossoms
+圖書館|a sunlit library
+森林|a serene deep forest
+攝影棚|a clean photography studio
+都市天台|a rooftop skyline at dusk
+日式庭園|a tranquil Japanese garden
+未來實驗室|a futuristic research laboratory`,
+            lights: `自然柔光|soft natural light
+金色夕陽|golden hour sunlight
+晨光|soft morning light
+逆光|cinematic backlighting
+輪廓光|rim light
+丁達爾光束|volumetric god rays
+霓虹燈光|neon lights
+柔光箱棚拍|softbox studio lighting
+窗邊光|soft window light
+清冷月光|cool moonlight
+藍調時刻|blue hour twilight`,
+            cams: `臉部特寫|extreme close-up of the face
+特寫|close-up shot
+半身|medium shot
+七分身|cowboy shot
+全身|full body shot
+遠景|wide shot
+仰視|low angle shot
+俯視|high angle shot
+過肩鏡頭|over-the-shoulder shot
+淺景深|shallow depth of field
+奶油散景|creamy bokeh
+50mm 人像|50mm portrait lens
+85mm 人像|85mm portrait lens
+24mm 廣角|wide-angle lens 24mm
+對稱構圖|symmetrical composition`,
+            moves: `固定鏡頭|Static shot
+緩慢推進|Slow push in
+拉遠|Pull out
+左搖|Pan left
+右搖|Pan right
+跟拍|Tracking shot
+環繞主體|Orbit around the subject
+無人機拉升|Drone rise
+手持跟隨|Handheld follow
+希區考克變焦|Dolly zoom`,
+            styles: `寫實攝影|photorealistic
+電影劇照|cinematic film still
+8K 解析度|8k resolution
+超高細節|ultra detailed
+膠卷顆粒|35mm film grain
+日系動漫|anime style
+吉卜力水彩風|Studio Ghibli watercolor anime
+數位繪畫|digital painting
+3D 渲染|3D render
+極簡美學|minimalist aesthetic
+柔和粉彩|pastel color palette
+高對比|high contrast`
+        };
+
+        const PW_STAGES = [
+            { key: "roles",    title: "角色", multi: 3 },
+            { key: "body",     title: "體態身材", multi: 2 },
+            { key: "outfits",  title: "服裝與道具", multi: 8 },
+            { key: "emotions", title: "表情與情緒", multi: 2 },
+            { key: "actions",  title: "動作", multi: 3 },
+            { key: "envs",     title: "環境", multi: 1 },
+            { key: "lights",   title: "光線", multi: 1 },
+            { key: "cams",     title: "鏡頭 / 構圖", multi: 1 },
+            { key: "moves",    title: "運鏡(影片)", multi: 3, video: true },
+            { key: "styles",   title: "風格與細節", multi: 3 }
+        ];
+        PW_STAGES.forEach(s => {
+            s.items = (PW_RAW[s.key] || "").split("\n").filter(Boolean).map(l => {
+                const [z, e] = l.split("|");
+                return { z, e, custom: false };
+            });
+            s.baseCount = s.items.length;
+        });
+
+        const PW_NEG = "lowres, bad anatomy, bad hands, extra fingers, missing fingers, deformed, blurry, jpeg artifacts, watermark, text, signature, cropped, worst quality, low quality, duplicate";
+        const PW_ARS = ["", "1:1", "3:4", "4:5", "16:9", "9:16"];
+
+        const pwState = {
+            stage: 0,
+            sel: PW_STAGES.map(() => []),
+            ar: "16:9",
+            q: "",
+            mode: "image",
+            moveStyle: "bracket",
+            exLen: "std",
+            exLang: "both",
+            exText: "",
+            drawerOpen: false
+        };
+
+        function pwIsStageOn(s) {
+            return pwState.mode === "video" || !s.video;
+        }
+
+        function pwEsc(str) {
+            return String(str ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+        }
+
+        // Helper functions for Workshop, Outfits, Character Presets & Poster Layout
+        function syncCustomOutfitsToWorkshop() {
+            const stageIdx = PW_STAGES.findIndex(s => s.key === 'outfits');
+            if (stageIdx < 0) return;
+            const s = PW_STAGES[stageIdx];
+            s.items = s.items.slice(0, s.baseCount);
+            pwState.sel[stageIdx] = pwState.sel[stageIdx].filter(k => k < s.baseCount);
+            customOutfitsList.forEach((c, idx) => {
+                const newIdx = s.baseCount + idx;
+                s.items.push({ z: c.z, e: c.e, custom: true });
+                if (c.active && !pwState.sel[stageIdx].includes(newIdx)) {
+                    pwState.sel[stageIdx].push(newIdx);
+                }
+            });
+        }
+
+        async function addCustomOutfitItem(source = 'main', useAI = false) {
+            const zhInput = document.getElementById(source === 'workshop' ? 'pwCustomOutfitZh' : 'mainCustomOutfitZh');
+            const enInput = document.getElementById(source === 'workshop' ? 'pwCustomOutfitEn' : 'mainCustomOutfitEn');
+            const zh = zhInput?.value?.trim();
+            let en = enInput?.value?.trim() || '';
+            if (!zh) {
+                showToast('請先輸入服裝或道具的中文名稱！', 'warning');
+                zhInput?.focus();
+                return;
+            }
+            if (!en && useAI) {
+                try {
+                    const apiKey = getGeminiApiKey();
+                    const res = await fetchWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `Translate this outfit or prop to a concise English image prompt phrase (output English only): ${zh}` }] }] })
+                    });
+                    en = res?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || zh;
+                } catch (_) {
+                    en = zh;
+                }
+            } else if (!en) {
+                en = zh;
+            }
+
+            customOutfitsList.push({ id: Date.now(), z: zh, e: en, active: true });
+            saveCustomOutfitsStorage();
+            syncCustomOutfitsToWorkshop();
+            renderCustomOutfitsCard();
+            renderQuickRefineChips();
+            pwRenderAll();
+            updatePromptPreview();
+            if (zhInput) zhInput.value = '';
+            if (enInput) enInput.value = '';
+            showToast(`👗 已新增並套用自訂服裝／道具「${zh}」`, 'success');
+        }
+
+        function toggleCustomOutfitActive(idx) {
+            if (!customOutfitsList[idx]) return;
+            customOutfitsList[idx].active = !customOutfitsList[idx].active;
+            saveCustomOutfitsStorage();
+            syncCustomOutfitsToWorkshop();
+            renderCustomOutfitsCard();
+            renderQuickRefineChips();
+            pwRenderAll();
+            updatePromptPreview();
+        }
+
+        function deleteCustomOutfitItem(idx) {
+            customOutfitsList.splice(idx, 1);
+            saveCustomOutfitsStorage();
+            syncCustomOutfitsToWorkshop();
+            renderCustomOutfitsCard();
+            renderQuickRefineChips();
+            pwRenderAll();
+            updatePromptPreview();
+        }
+
+        function renderCustomOutfitsCard() {
+            const container = document.getElementById('customOutfitsListContainer');
+            const badge = document.getElementById('customOutfitCountBadge');
+            const activeCount = customOutfitsList.filter(c => c.active).length;
+            if (badge) badge.textContent = `${activeCount} 項啟用`;
+            if (!container) return;
+            if (customOutfitsList.length === 0) {
+                container.innerHTML = `<span class="text-[11px] text-slate-400 italic">尚未建立自定義服裝或道具，請在上方新增...</span>`;
+                return;
+            }
+            container.innerHTML = customOutfitsList.map((c, idx) => `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold transition-all ${c.active ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-slate-200 text-slate-600'}">
+                    <button type="button" onclick="toggleCustomOutfitActive(${idx})" class="hover:underline">${pwEsc(c.z)}</button>
+                    <button type="button" onclick="deleteCustomOutfitItem(${idx})" class="ml-1 text-[10px] opacity-80 hover:opacity-100">×</button>
+                </span>
+            `).join('');
+        }
+
+        function openWorkshopOutfitsStage() {
+            const idx = PW_STAGES.findIndex(s => s.key === 'outfits');
+            if (idx >= 0) pwSelectStage(idx);
+            openWorkshopDrawer();
+        }
+
+        function setPwMultiRoleRelation(relId) {
+            pwMultiRoleRelation = relId;
+            renderPwMultiRoleBar();
+            pwRenderOut();
+            updatePromptPreview();
+        }
+
+        function renderPwMultiRoleBar() {
+            const bar = document.getElementById('pwMultiRoleBar');
+            const chips = document.getElementById('pwMultiRoleChips');
+            const title = document.getElementById('pwMultiRoleTitle');
+            const roleIdx = PW_STAGES.findIndex(s => s.key === 'roles');
+            if (!bar || !chips || roleIdx < 0) return;
+            const roleCount = pwState.sel[roleIdx].length;
+            if (roleCount < 2) {
+                bar.classList.add('hidden');
+                return;
+            }
+            bar.classList.remove('hidden');
+            if (title) title.textContent = `👥 多角色同框（${roleCount} 位角色）：選擇互動關係與空間站位`;
+            chips.innerHTML = PW_MULTI_ROLE_RELATIONS.map(r => `
+                <button type="button" onclick="setPwMultiRoleRelation('${r.id}')"
+                    class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${pwMultiRoleRelation === r.id ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-200 text-indigo-900 hover:border-indigo-400'}">
+                    ${pwEsc(r.z)}
+                </button>
+            `).join('');
+        }
+
+        function saveCurrentCharacterPreset() {
+            const input = document.getElementById('charPresetTitleInput');
+            const name = input?.value?.trim() || faceLockData.charName || `角色卡 #${characterPresetsList.length + 1}`;
+            characterPresetsList.push({
+                id: Date.now(),
+                name,
+                faceLockData: JSON.parse(JSON.stringify(faceLockData)),
+                bodyMetrics: {
+                    enabled: bodyMetricsEnabled,
+                    gender: bodyGender,
+                    age: bodyAge,
+                    includeGenderAge: includeGenderAgeInPrompt,
+                    height: bodyHeight,
+                    cup: bodyCup,
+                    bust: bodyBust,
+                    waist: bodyWaist,
+                    hip: bodyHip
+                },
+                customOutfits: JSON.parse(JSON.stringify(customOutfitsList))
+            });
+            saveCharacterPresetsStorage();
+            renderCharacterPresetsCard();
+            if (input) input.value = '';
+            showToast(`💾 已儲存角色卡「${name}」！`, 'success');
+        }
+
+        function loadCharacterPreset(idx) {
+            const p = characterPresetsList[idx];
+            if (!p) return;
+            if (p.faceLockData) { faceLockData = { ...p.faceLockData }; initFaceLockUI(); }
+            if (p.bodyMetrics) {
+                bodyMetricsEnabled = !!p.bodyMetrics.enabled;
+                bodyGender = p.bodyMetrics.gender || 'female';
+                bodyAge = p.bodyMetrics.age || 24;
+                includeGenderAgeInPrompt = p.bodyMetrics.includeGenderAge !== false;
+                bodyHeight = p.bodyMetrics.height || 165;
+                bodyCup = p.bodyMetrics.cup || 'C';
+                bodyBust = p.bodyMetrics.bust || 84;
+                bodyWaist = p.bodyMetrics.waist || 60;
+                bodyHip = p.bodyMetrics.hip || 88;
+                initBodyMetricsUI();
+            }
+            if (Array.isArray(p.customOutfits)) {
+                customOutfitsList = JSON.parse(JSON.stringify(p.customOutfits));
+                saveCustomOutfitsStorage();
+                syncCustomOutfitsToWorkshop();
+                renderCustomOutfitsCard();
+            }
+            pwRenderAll();
+            updatePromptPreview();
+            showToast(`👤 已切換至角色卡「${p.name}」！`, 'success');
+        }
+
+        function deleteCharacterPreset(idx) {
+            characterPresetsList.splice(idx, 1);
+            saveCharacterPresetsStorage();
+            renderCharacterPresetsCard();
+        }
+
+        function renderCharacterPresetsCard() {
+            const container = document.getElementById('characterPresetsListContainer');
+            const badge = document.getElementById('charPresetCountBadge');
+            if (badge) badge.textContent = `${characterPresetsList.length} 張角色卡`;
+            if (!container) return;
+            if (characterPresetsList.length === 0) {
+                container.innerHTML = `<div class="col-span-full text-[11px] text-slate-400 italic py-2">尚未儲存任何角色卡，可打包目前的長相、三圍與服裝設定以便隨時切換。</div>`;
+                return;
+            }
+            container.innerHTML = characterPresetsList.map((p, idx) => `
+                <div class="p-2.5 rounded-2xl bg-indigo-50/50 border border-indigo-200 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="text-xs font-extrabold text-indigo-950 truncate">${pwEsc(p.name)}</div>
+                        <div class="text-[10px] text-slate-500">${p.bodyMetrics?.age || 24}歲 · ${p.bodyMetrics?.height || 165}cm</div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" onclick="loadCharacterPreset(${idx})" class="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px]">套用</button>
+                        <button type="button" onclick="deleteCharacterPreset(${idx})" class="px-2 py-1 rounded-xl bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 text-[11px]">✕</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function setZImagePosterLayout(id) {
+            zImagePosterLayout = id;
+            renderPosterLayoutPaletteChips();
+            updatePromptPreview();
+        }
+
+        function setZImageColorPalette(id) {
+            zImageColorPalette = id;
+            renderPosterLayoutPaletteChips();
+            updatePromptPreview();
+        }
+
+        function renderPosterLayoutPaletteChips() {
+            const layoutEl = document.getElementById('zImageLayoutChips');
+            if (layoutEl) {
+                layoutEl.innerHTML = ZIMAGE_POSTER_LAYOUTS.map(l => `
+                    <button type="button" onclick="setZImagePosterLayout('${l.id}')"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${zImagePosterLayout === l.id ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-emerald-200 text-emerald-900 hover:border-emerald-400'}">
+                        ${pwEsc(l.z)}
+                    </button>
+                `).join('');
+            }
+            const palEl = document.getElementById('zImagePaletteChips');
+            if (palEl) {
+                palEl.innerHTML = ZIMAGE_COLOR_PALETTES.map(p => `
+                    <button type="button" onclick="setZImageColorPalette('${p.id}')"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${zImageColorPalette === p.id ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-emerald-200 text-emerald-900 hover:border-emerald-400'}">
+                        ${pwEsc(p.z)}
+                    </button>
+                `).join('');
+            }
+        }
+
         function getGeminiApiKey() {
             try {
                 return (localStorage.getItem('user_gemini_api_key') || '').trim();
@@ -1160,797 +1775,31 @@
             showToast('已清除本機 API Key', 'info');
         }
 
-        let currentEngine = 'z-image'; // 'z-image' | 'minimax-h3'
-        let selectedAspect = '16:9';
-        const ASPECT_LAYOUT_OPTIONS = [
-            { id: '16:9', code: '16:9', label: '橫式簡報/螢幕', apiRatio: '16:9', w: 1280, h: 720, icon: 'rect-h' },
-            { id: '4:3', code: '4:3', label: '標準橫式', apiRatio: '4:3', w: 1152, h: 864, icon: 'rect-h' },
-            { id: '1:1', code: '1:1', label: '正方形社群', apiRatio: '1:1', w: 960, h: 960, icon: 'square' },
-            { id: '4:5', code: '4:5', label: '直式海報/IG', apiRatio: '3:4', w: 864, h: 1080, icon: 'rect-v' },
-            { id: '9:16', code: '9:16', label: '手機滿版直式', apiRatio: '9:16', w: 720, h: 1280, icon: 'rect-v' },
-            { id: 'a4_v', code: 'a4_v', label: 'A4 直式文件', apiRatio: '3:4', w: 794, h: 1123, icon: 'doc-v' },
-            { id: 'a4_h', code: 'a4_h', label: 'A4 橫式文件', apiRatio: '4:3', w: 1123, h: 794, icon: 'doc-h' }
-        ];
-        function getAspectMeta(id) {
-            return ASPECT_LAYOUT_OPTIONS.find(o => o.id === id) || ASPECT_LAYOUT_OPTIONS[0];
-        }
-        let zSteps = 8;
-        let zCfg = 0.0;
-        let h3TaskMode = 'T2VA (文生影音)';
-        let h3Duration = 8;
-        let h3CameraMove = '緩慢推進 (Slow push in)';
-        let h3Shots = [
-            { id: 1, time: '00:00.000', desc: '中景鏡頭緩慢推進，主體在柔和光影中轉頭微笑' },
-            { id: 2, time: '00:04.000', desc: '切換至臉部特寫，微風吹動髮絲，眼神堅定自然' }
-        ];
-        let h3PlayInterval = null;
-        let h3PlaySec = 0;
-
-        // 24 Curated Creation Styles across 4 Categories
-        const CREATION_STYLES = [
-            // 真人攝影 (6)
-            { id: 'photo-portrait', cat: 'photo', z: '真人寫實人像攝影', e: 'photorealistic portrait photography, 85mm lens, natural skin texture, DSLR' },
-            { id: 'photo-product', cat: 'photo', z: '商業棚拍產品攝影', e: 'commercial studio product photography, softbox lighting, crisp reflections' },
-            { id: 'photo-film', cat: 'photo', z: '日系清新膠片攝影', e: 'Japanese Fujifilm 35mm film photography, soft pastel tones, airy natural light' },
-            { id: 'photo-street', cat: 'photo', z: '街頭紀實人文攝影', e: 'candid street documentary photography, Leica M11, natural urban atmosphere' },
-            { id: 'photo-editorial', cat: 'photo', z: '時尚雜誌大片攝影', e: 'high-fashion Vogue editorial photography, dramatic studio lighting, sharp focus' },
-            { id: 'photo-cinema', cat: 'photo', z: '電影劇照質感攝影', e: 'cinematic film still, anamorphic widescreen lens, rich color grading, 35mm grain' },
-            // 二次元動漫 (6)
-            { id: 'anime-modern', cat: 'anime', z: '日系二次元動漫', e: 'high-quality Japanese anime illustration, vibrant cel shading, expressive eyes' },
-            { id: 'anime-ghibli', cat: 'anime', z: '吉卜力水彩動畫風', e: 'Studio Ghibli inspired hand-painted watercolor anime background, warm nostalgic mood' },
-            { id: 'anime-cel', cat: 'anime', z: '賽璐珞經典動畫風', e: '1990s retro cel-shaded anime aesthetic, crisp lineart, classic anime lighting' },
-            { id: 'anime-shinkai', cat: 'anime', z: '新海誠光影動漫風', e: 'Makoto Shinkai inspired luminous sky, lens flare, hyper-detailed clouds and light' },
-            { id: 'anime-webtoon', cat: 'anime', z: '唯美韓系條漫風', e: 'Korean webtoon manhwa illustration style, soft digital airbrush shading, elegant' },
-            { id: 'anime-cyber', cat: 'anime', z: '賽博龐克動漫風', e: 'cyberpunk anime art style, neon reflections, futuristic tech details, dynamic lighting' },
-            // 插畫藝術 (6)
-            { id: 'illus-digital', cat: 'illus', z: '唯美數位插畫', e: 'masterpiece semi-realistic digital illustration, intricate brushwork, luminous glow' },
-            { id: 'illus-storybook', cat: 'illus', z: '溫馨繪本水彩插畫', e: 'warm children storybook watercolor and colored pencil illustration, textured paper' },
-            { id: 'illus-vector', cat: 'illus', z: '扁平向量商務插畫', e: 'modern flat vector editorial illustration, clean geometric shapes, balanced colors' },
-            { id: 'illus-ink', cat: 'illus', z: '中國水墨國風插畫', e: 'traditional Chinese ink wash and mineral color painting, poetic negative space' },
-            { id: 'illus-oil', cat: 'illus', z: '油畫厚塗藝術', e: 'impasto oil painting on canvas, expressive visible brushstrokes, rich gallery palette' },
-            { id: 'illus-ukiyoe', cat: 'illus', z: '日系浮世繪版畫', e: 'traditional Japanese ukiyo-e woodblock print style, bold outlines, textured washi paper' },
-            // 3D 與商務 (6)
-            { id: '3d-pixar', cat: '3d', z: 'Pixar 3D 動畫渲染', e: 'Pixar style 3D animated character render, subsurface scattering, charming expressive lighting' },
-            { id: '3d-octane', cat: '3d', z: 'Octane 3D 材質渲染', e: 'Octane Render 3D artwork, physically based materials, ray-traced global illumination' },
-            { id: '3d-clay', cat: '3d', z: '黏土定格動畫', e: 'handcrafted claymation stop-motion aesthetic, tactile fingerprint texture, miniature studio' },
-            { id: '3d-corp', cat: '3d', z: '企業專業質感', e: 'clean corporate executive visual design, modern architectural depth, trustworthy tone' },
-            { id: '3d-minimal', cat: '3d', z: '極簡留白美學', e: 'ultra-minimalist Swiss design aesthetic, generous negative space, refined typography' },
-            { id: '3d-infographic', cat: '3d', z: '資訊圖表排版', e: 'structured editorial infographic layout, clear visual hierarchy, crisp vector icons' }
-        ];
-        let activeStyleCategory = 'ALL';
-        let selectedStyleIds = ['photo-portrait'];
-
-        // Important Facts Lock
-        let lockedFacts = [];
-
-        // Common Constraints Quick Selection (常用限制快速選擇)
-        const COMMON_CONSTRAINTS = [
-            { id: 'use-tc', z: '使用繁體中文', e: 'use Traditional Chinese text strictly', checked: true },
-            { id: 'no-extra-data', z: '不自行增加資料', e: 'do not fabricate or add unverified information', checked: true },
-            { id: 'keep-raw-data', z: '不改變原始數據', e: 'preserve exact original numbers and statistics without alteration', checked: true },
-            { id: 'avoid-crowded', z: '避免畫面過度擁擠', e: 'clean uncluttered composition, avoid visual overcrowding', checked: true },
-            { id: 'asian-workplace', z: '人物以亞洲職場為主', e: 'East Asian professional workplace characters', checked: true },
-            { id: 'no-ai-robot', z: '不使用 AI 機器人形象', e: 'no AI robots, cyborgs, or mechanical android figures', checked: false },
-            { id: 'no-scifi', z: '避免科幻浮誇元素', e: 'avoid exaggerated sci-fi holograms or futuristic clichés', checked: false },
-            { id: 'high-contrast-text', z: '文字排版高對比易讀', e: 'high-contrast legible typography layout', checked: false },
-            { id: 'bold-headline', z: '主標題加大突出', e: 'large prominent bold main headline', checked: false },
-            { id: 'keep-margins', z: '保留適當留白邊界', e: 'maintain generous clean whitespace margins', checked: false },
-            { id: 'no-fake-logo', z: '不自行產生公司 Logo', e: 'do not generate fake company logos or watermarks', checked: false }
-        ];
-
-        // Face ID Lock State
-        let faceLockData = {
-            enabled: false,
-            data: null,
-            lockMode: 'face-only',
-            weight: 0.85,
-            charName: '',
-            traitsZh: '',
-            traitsEn: ''
-        };
-
-        // Body Metrics & BWH State
-        const BODY_PRESETS = [
-            { id: 'standard', z: '標準勻稱', h: 165, cup: 'C', b: 84, w: 60, hip: 88, en: 'balanced well-proportioned figure' },
-            { id: 'petite', z: '嬌小玲瓏', h: 153, cup: 'B', b: 78, w: 56, hip: 82, en: 'petite slender delicate frame' },
-            { id: 'tall-slim', z: '纖細高挑', h: 175, cup: 'C', b: 83, w: 58, hip: 87, en: 'tall slender modelesque silhouette with long legs' },
-            { id: 'curvy', z: '豐滿曲線', h: 166, cup: 'F', b: 96, w: 62, hip: 95, en: 'voluptuous hourglass figure with generous curves' },
-            { id: 'athletic', z: '運動健美', h: 170, cup: 'C', b: 86, w: 61, hip: 90, en: 'toned athletic fit physique' },
-            { id: 'supermodel', z: '模特九頭身', h: 180, cup: 'D', b: 88, w: 59, hip: 90, en: 'runway supermodel tall proportions, long legs' }
-        ];
-        const AGE_STAGE_PRESETS = [
-            { id: 'child', z: '👶 幼童 (6歲)', age: 6, h: 115 },
-            { id: 'teen', z: '🎒 少年少女 (15歲)', age: 15, h: 160 },
-            { id: 'young-adult', z: '🧑 青年成人 (24歲)', age: 24, h: 168 },
-            { id: 'middle-aged', z: '💼 熟齡中年 (45歲)', age: 45, h: 168 },
-            { id: 'elderly', z: '🧓 銀髮長者 (75歲)', age: 75, h: 162 }
-        ];
-        let bodyMetricsEnabled = false;
-        let bodyGender = 'female'; // 'female' | 'male' | 'neutral'
-        let bodyAge = 24;
-        let includeGenderAgeInPrompt = true;
-        let bodyHeight = 165;
-        let bodyCup = 'C';
-        let bodyBust = 84;
-        let bodyWaist = 60;
-        let bodyHip = 88;
-        let includeCupInPrompt = true;
-        let includeBwhInPrompt = true;
-
-        // Custom Outfits & Props State (雙向同步工坊與主面板)
-        let customOutfitsList = JSON.parse(localStorage.getItem('pw_custom_outfits') || '[]');
-
-        // Feature 1: Character Presets State (我的角色卡)
-        let characterPresetsList = JSON.parse(localStorage.getItem('pw_character_presets') || '[]');
-
-        // Feature 3: Z-Image Multi-Image Gacha State (多圖抽卡 1/2/4 張)
-        let batchGachaCount = 1;
-        let currentBatchVariants = [];
-        let batchViewMode = 'grid';
-
-        // Feature 5: Multi-Role Interaction & Spatial Framing State
-        let pwMultiRoleRelation = '';
-
-        // Feature 6: Z-Image Poster Layout & Brand Color Palette State
-        let zImagePosterLayout = '';
-        let zImageColorPalette = '';
-
-        // Section 9: Layout & Color Palette Reference Image State
-        let layoutColorRefData = {
-            data: null,
-            useColor: true,
-            useLayout: true,
-            level: 3
-        };
-
-        const LAYOUT_REF_LEVELS = {
-            1: { label: '等級 1｜創意延伸 (極低)', en: 'loose creative inspiration (weight 0.25)' },
-            2: { label: '等級 2｜輕度參考', en: 'light structural and tonal guidance (weight 0.45)' },
-            3: { label: '等級 3｜中度平衡 (預設)', en: 'balanced reference adherence (weight 0.65)' },
-            4: { label: '等級 4｜深度參考', en: 'strong visual and compositional alignment (weight 0.82)' },
-            5: { label: '等級 5｜高度對齊 (極高)', en: 'strict high-fidelity layout and palette matching (weight 0.95)' }
-        };
-
-        // Version History
-        let versions = [];
-        let activeVersionIndex = 0;
-
-        // =========================================================================
-        // 2. 10-STAGE PROMPT WORKSHOP DATA & ENGINE
-        // =========================================================================
-        const PW_RAW = {
-            roles: `女學生|a high school girl in school uniform
-男學生|a high school boy in school uniform
-年輕女子|a young woman
-年輕男子|a young man
-時尚女模特|a stylish female fashion model
-商務女執行長|a confident female CEO in tailored attire
-偶像少女|a charming pop idol girl
-女僕|a maid in a classic frilly outfit
-騎士|a noble knight in shining plate armor
-魔法師|a wizard casting glowing spells
-女巫|a witch with a pointed hat
-精靈少女|an elf girl with pointed ears
-賽博格少女|a cyborg girl with glowing cybernetic implants
-機甲駕駛員|a mecha pilot in a sleek flight suit
-武士|a samurai warrior with a katana
-忍者|a stealthy ninja
-貓耳獸人少女|a cute cat-eared beastkin girl
-狐狸獸人|a nine-tailed fox spirit girl
-天使|an angel with luminous feathered wings
-吸血鬼貴族|an elegant aristocratic vampire
-太空人|an astronaut in a detailed spacesuit
-偵探|a detective in a classic trench coat
-咖啡師|a friendly barista
-小提琴家|a musician playing a violin`,
-            body: `標準勻稱身材|balanced well-proportioned figure
-纖細高挑模特身材|tall slender modelesque silhouette with long legs
-嬌小玲瓏體型|petite slender delicate frame
-豐滿沙漏型曲線|voluptuous hourglass figure with generous curves
-運動健美體態|toned athletic fit physique
-優雅修長身形|graceful elongated proportions`,
-            outfits: `水手服|a classic sailor school uniform
-白色西裝外套|a tailored white blazer
-晚禮服|an elegant evening gown
-和服|a traditional silk kimono
-旗袍|an exquisite embroidered qipao
-漢服|flowing traditional hanfu robes
-連帽衛衣|a cozy oversized hoodie
-皮衣夾克|a sleek black leather jacket
-風衣|a classic beige trench coat
-女僕裝|a classic black and white maid dress
-賽博龐克夾克|a cyberpunk jacket with neon glowing trim
-板甲|intricate silver plate armor
-魔法長袍|ornate wizard robes
-眼鏡|stylish thin-rimmed glasses
-太陽眼鏡|retro sunglasses
-耳機|sleek over-ear headphones
-日本刀|a finely forged katana
-魔杖|an ornate glowing magic wand
-咖啡杯|a ceramic latte coffee cup
-珍珠奶茶|a cup of iced bubble tea
-復古相機|a vintage rangefinder camera
-花束|a fresh bouquet of blooming flowers
-雨傘|a transparent vinyl umbrella
-全息平板|a glowing holographic tablet`,
-            emotions: `溫柔微笑|a gentle warm smile
-燦爛笑容|a radiant bright smile
-自信眼神|a confident self-assured gaze
-害羞臉紅|a shy smile with softly blushing cheeks
-冷豔高冷|a cool aloof expression
-驚訝睜大眼|a surprised expression with wide eyes
-專注凝視|a deeply focused gaze
-俏皮眨眼|a playful wink
-憂鬱沉思|a melancholic thoughtful expression
-開懷大笑|laughing heartily with joy`,
-            actions: `回眸微笑|glancing back over the shoulder with a smile
-直視鏡頭|looking straight into the camera
-緩慢行走|walking gracefully forward
-托腮沉思|resting the chin gently on one hand
-撥開頭髮|brushing hair behind the ear
-手持咖啡杯|holding a warm coffee cup
-雙手抱胸|standing confidently with arms crossed
-伸手觸碰光線|reaching a hand out toward the light
-在雨中撐傘|holding an umbrella in gentle rain
-並肩交談|talking and laughing together`,
-            envs: `現代落地窗辦公室|a modern sunlit office with floor-to-ceiling windows
-櫻花樹下|under blooming cherry blossom trees
-霓虹雨夜街頭|a neon-lit rainy night city street
-海邊金色沙灘|a golden sandy beach at sunset
-溫馨木質咖啡廳|a cozy sunlit wooden cafe
-歐式古典圖書館|a grand classical library with tall bookshelves
-學校屋頂天台|a school rooftop overlooking the city
-星空下的高山草甸|an alpine meadow under a starry night sky
-賽博龐克未來都市|a futuristic cyberpunk megacity skyline
-極簡純色攝影棚|a clean minimalist studio backdrop`,
-            lights: `金色夕陽逆光|golden hour warm backlighting and rim light
-自然柔光棚拍|soft diffused natural studio lighting
-丁達爾光束|volumetric god rays streaming through mist
-青橙賽博霓虹光|teal and orange cyberpunk neon glow
-清冷月光|cool silvery moonlight
-窗邊斑駁光影|dappled sunlight through window blinds`,
-            cams: `臉部特寫|extreme close-up portrait of the face
-胸像特寫|medium close-up portrait
-半身構圖|medium waist-up shot
-七分身構圖|cowboy three-quarter shot
-全身構圖|full-body shot
-低角度仰拍|dramatic low-angle shot
-電影寬銀幕遠景|cinematic anamorphic wide shot
-過肩鏡頭|over-the-shoulder cinematic shot`,
-            moves: `緩慢推進|Slow push in
-鏡頭拉遠|Smooth pull out
-環繞主體|360-degree orbit around subject
-跟隨移動|Smooth tracking follow shot
-無人機拉升|Aerial drone rise
-希區考克變焦|Dramatic dolly zoom`,
-            styles: `超高細節|ultra detailed, intricate textures
-8K 解析度|8k resolution, sharp focus
-電影調色|cinematic color grading
-奶油散景|creamy shallow depth of field bokeh
-膠卷顆粒|subtle 35mm film grain
-光線追蹤|ray-traced global illumination`
-        };
-
-        const PW_STAGES = [
-            { key: "roles",    title: "角色", multi: 3 },
-            { key: "body",     title: "體態身材", multi: 2 },
-            { key: "outfits",  title: "服裝與道具", multi: 8 },
-            { key: "emotions", title: "表情與情緒", multi: 2 },
-            { key: "actions",  title: "動作", multi: 3 },
-            { key: "envs",     title: "環境", multi: 1 },
-            { key: "lights",   title: "光線", multi: 1 },
-            { key: "cams",     title: "鏡頭 / 構圖", multi: 1 },
-            { key: "moves",    title: "運鏡(影片)", multi: 3, video: true },
-            { key: "styles",   title: "風格與細節", multi: 3 }
-        ];
-
-        PW_STAGES.forEach(s => {
-            s.items = PW_RAW[s.key].split("\n").map(l => {
-                const [z, e] = l.split("|");
-                return { z: z.trim(), e: e.trim() };
-            });
-            s.baseCount = s.items.length;
-        });
-
-        const PW_NEG = "lowres, bad anatomy, bad hands, extra fingers, missing fingers, deformed, blurry, watermark, signature, worst quality, low quality, duplicate, distorted face";
-        const PW_ARS = ["", "1:1", "3:4", "4:5", "16:9", "9:16"];
-        const pwState = {
-            stage: 0,
-            sel: PW_STAGES.map(() => []),
-            ar: "16:9",
-            q: "",
-            mode: "image",
-            moveStyle: "bracket",
-            exLen: "std",
-            exLang: "both",
-            exText: "",
-            drawerOpen: false
-        };
-
-        // Pre-select a tasteful default combination
-        const PW_DEFAULTS = {
-            roles: ["商務女執行長"],
-            outfits: ["白色西裝外套", "眼鏡"],
-            emotions: ["自信眼神", "溫柔微笑"],
-            actions: ["直視鏡頭"],
-            envs: ["現代落地窗辦公室"],
-            lights: ["金色夕陽逆光"],
-            cams: ["半身構圖"],
-            moves: ["緩慢推進"],
-            styles: ["超高細節", "電影調色"]
-        };
-        PW_STAGES.forEach((s, i) => {
-            pwState.sel[i] = (PW_DEFAULTS[s.key] || [])
-                .map(z => s.items.findIndex(it => it.z === z))
-                .filter(idx => idx >= 0);
-        });
-
-        function pwEsc(s) {
-            return String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-        }
-
-        function pwIsStageOn(s) {
-            return pwState.mode === "video" || !s.video;
-        }
-
-        // =========================================================================
-        // 3. CUSTOM OUTFITS & PROPS SYSTEM (雙向同步工坊與主面板)
-        // =========================================================================
-        function saveCustomOutfitsStorage() {
-            try {
-                localStorage.setItem('pw_custom_outfits', JSON.stringify(customOutfitsList));
-            } catch (_) {}
-        }
-
-        function quickTranslateOutfitTerm(zhText) {
-            const dict = [
-                ['西裝外套', 'tailored blazer'], ['西裝', 'formal suit'], ['洋裝', 'elegant dress'],
-                ['晚禮服', 'evening gown'], ['婚紗', 'wedding dress'], ['和服', 'traditional kimono'],
-                ['旗袍', 'qipao dress'], ['漢服', 'traditional hanfu'], ['水手服', 'sailor school uniform'],
-                ['女僕裝', 'maid outfit'], ['盔甲', 'intricate armor'], ['披風', 'flowing cape'],
-                ['斗篷', 'hooded cloak'], ['風衣', 'trench coat'], ['皮衣', 'leather jacket'],
-                ['連帽衛衣', 'hoodie'], ['毛衣', 'knit sweater'], ['襯衫', 'button-up shirt'],
-                ['長裙', 'long flowing skirt'], ['百褶裙', 'pleated skirt'], ['短褲', 'shorts'],
-                ['牛仔褲', 'denim jeans'], ['絲襪', 'stockings'], ['高跟鞋', 'high heels'],
-                ['長靴', 'tall boots'], ['運動鞋', 'sneakers'], ['眼鏡', 'glasses'],
-                ['太陽眼鏡', 'sunglasses'], ['耳環', 'dangling earrings'], ['項鍊', 'necklace'],
-                ['皇冠', 'ornate crown'], ['髮夾', 'hair clip'], ['蝴蝶結', 'ribbon bow'],
-                ['面具', 'ornate mask'], ['手錶', 'wristwatch'], ['手套', 'gloves'],
-                ['圍巾', 'scarf'], ['書包', 'backpack'], ['手提包', 'handbag'],
-                ['雨傘', 'umbrella'], ['摺扇', 'folding fan'], ['長劍', 'longsword'],
-                ['日本刀', 'katana'], ['光劍', 'glowing lightsaber'], ['魔杖', 'magic wand'],
-                ['法杖', 'wizard staff'], ['魔法書', 'ancient spellbook'], ['咖啡杯', 'coffee cup'],
-                ['珍珠奶茶', 'bubble tea'], ['相機', 'camera'], ['吉他', 'guitar'],
-                ['小提琴', 'violin'], ['花束', 'bouquet of flowers'], ['貓耳', 'cat ears'],
-                ['翅膀', 'wings'], ['光環', 'glowing halo'], ['尾巴', 'fluffy tail'],
-                ['全息平板', 'holographic tablet'], ['手機', 'smartphone'], ['筆電', 'laptop']
-            ];
-            const found = [];
-            dict.forEach(([zhKey, enVal]) => {
-                if (zhText.includes(zhKey)) found.push(enVal);
-            });
-            return found.length > 0 ? `${found.join(', ')} (${zhText})` : zhText;
-        }
-
-        function syncCustomOutfitsToWorkshop() {
-            const sIdx = PW_STAGES.findIndex(s => s.key === 'outfits');
-            if (sIdx < 0) return;
-            const stage = PW_STAGES[sIdx];
-            const baseItems = stage.items.slice(0, stage.baseCount);
-            const preservedPresetSel = (pwState.sel[sIdx] || []).filter(k => k < stage.baseCount);
-
-            const customItems = customOutfitsList.map(c => ({
-                z: c.z,
-                e: c.e,
-                custom: true,
-                customId: c.id
-            }));
-            stage.items = [...baseItems, ...customItems];
-
-            const activeCustomSel = [];
-            customOutfitsList.forEach((c, idx) => {
-                if (c.active) activeCustomSel.push(stage.baseCount + idx);
-            });
-            pwState.sel[sIdx] = [...preservedPresetSel, ...activeCustomSel];
-        }
-
-        function renderCustomOutfitsCard() {
-            const container = document.getElementById('customOutfitsListContainer');
-            const badge = document.getElementById('customOutfitCountBadge');
-            if (!container) return;
-
-            const activeCount = customOutfitsList.filter(c => c.active).length;
-            if (badge) badge.textContent = `${activeCount} / ${customOutfitsList.length} 項啟用`;
-
-            if (customOutfitsList.length === 0) {
-                container.innerHTML = `<span class="text-[11px] text-slate-400 italic">尚未建立自定義服裝或道具，請在上方輸入名稱新增...</span>`;
+        async function testLocalApiKey() {
+            const key = document.getElementById('localApiKeyInput')?.value?.trim() || getGeminiApiKey();
+            const btn = document.getElementById('btnTestApiKey');
+            if (!key) {
+                showToast('請先貼上 Gemini API Key 再測試！', 'warning');
                 return;
             }
-
-            container.innerHTML = customOutfitsList.map(c => `
-                <div class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-xl border text-xs font-bold transition-all ${c.active ? 'bg-teal-600 border-teal-600 text-white shadow-2xs' : 'bg-white border-slate-200 text-slate-500 hover:border-teal-300'}">
-                    <button type="button" onclick="toggleCustomOutfitActive('${c.id}')" class="flex items-center space-x-1 text-left" title="${pwEsc(c.e)}">
-                        <i class="fa-solid ${c.active ? 'fa-check' : 'fa-plus'} text-[10px]"></i>
-                        <span>${pwEsc(c.z)}</span>
-                        <span class="font-mono text-[10px] opacity-80 max-w-[110px] truncate">(${pwEsc(c.e)})</span>
-                    </button>
-                    <button type="button" onclick="removeCustomOutfitItem('${c.id}', event)" class="ml-1 w-4 h-4 rounded-full hover:bg-rose-500 hover:text-white flex items-center justify-center text-[10px] transition-colors" title="刪除此自訂項目">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
-            `).join('');
-        }
-
-        async function addCustomOutfitItem(source = 'main', useAI = false) {
-            const zhInput = document.getElementById(source === 'workshop' ? 'pwCustomOutfitZh' : 'mainCustomOutfitZh');
-            const enInput = document.getElementById(source === 'workshop' ? 'pwCustomOutfitEn' : 'mainCustomOutfitEn');
-            const zhVal = zhInput?.value?.trim() || '';
-            let enVal = enInput?.value?.trim() || '';
-
-            if (!zhVal) {
-                showToast('請輸入自定義服裝或道具的中文名稱！', 'warning');
-                zhInput?.focus();
-                return;
-            }
-
-            const btnId = source === 'workshop' ? 'btnPwAiCustomOutfit' : 'btnMainAiCustomOutfit';
-            const aiBtn = document.getElementById(btnId);
-
-            if (useAI && !enVal) {
-                if (aiBtn) { aiBtn.disabled = true; aiBtn.innerText = '英譯中...'; }
-                try {
-                    const apiKey = getGeminiApiKey();
-                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-                    const prompt = `Translate this Traditional Chinese character outfit, accessory, or prop into a concise, vivid English AI image prompt phrase (under 15 words, output ONLY the English phrase with no quotes or period):\n\n${zhVal}`;
-                    const res = await fetchWithRetry(apiUrl, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }] })
-                    });
-                    const translated = res?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-                    if (translated) enVal = translated.replace(/^["']|["']$/g, '');
-                } catch (_) {}
-                if (aiBtn) {
-                    aiBtn.disabled = false;
-                    aiBtn.innerHTML = source === 'workshop' ? '✨ 英譯' : '<i class="fa-solid fa-wand-magic-sparkles"></i><span>✨ AI 英譯並新增</span>';
-                }
-            }
-
-            if (!enVal) {
-                enVal = quickTranslateOutfitTerm(zhVal);
-            }
-
-            const newItem = {
-                id: 'co_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                z: zhVal,
-                e: enVal,
-                active: true
-            };
-            customOutfitsList.push(newItem);
-            saveCustomOutfitsStorage();
-
-            if (zhInput) zhInput.value = '';
-            if (enInput) enInput.value = '';
-
-            syncCustomOutfitsToWorkshop();
-            renderCustomOutfitsCard();
-            renderQuickRefineChips();
-            pwRenderAll();
-            updatePromptPreview();
-            showToast(`✅ 已新增並套用自定義服裝／道具：「${zhVal}」`, 'success');
-        }
-
-        function toggleCustomOutfitActive(customId) {
-            const item = customOutfitsList.find(c => c.id === customId);
-            if (!item) return;
-            item.active = !item.active;
-            saveCustomOutfitsStorage();
-            syncCustomOutfitsToWorkshop();
-            renderCustomOutfitsCard();
-            renderQuickRefineChips();
-            pwRenderAll();
-            updatePromptPreview();
-        }
-
-        function removeCustomOutfitItem(customId, event) {
-            event?.stopPropagation();
-            customOutfitsList = customOutfitsList.filter(c => c.id !== customId);
-            saveCustomOutfitsStorage();
-            syncCustomOutfitsToWorkshop();
-            renderCustomOutfitsCard();
-            renderQuickRefineChips();
-            pwRenderAll();
-            updatePromptPreview();
-            showToast('已刪除該自定義服裝／道具', 'info');
-        }
-
-        function openWorkshopOutfitsStage() {
-            const outfitsIdx = PW_STAGES.findIndex(s => s.key === 'outfits');
-            if (outfitsIdx >= 0) pwState.stage = outfitsIdx;
-            openWorkshopDrawer();
-            pwRenderAll();
-        }
-
-        // =========================================================================
-        // 4. FEATURE 1: CHARACTER PRESETS (我的角色卡一鍵儲存與切換)
-        // =========================================================================
-        function saveCharacterPresetsStorage() {
+            if (btn) { btn.disabled = true; btn.textContent = '測試中...'; }
             try {
-                localStorage.setItem('pw_character_presets', JSON.stringify(characterPresetsList));
-            } catch (_) {}
-        }
-
-        function saveCurrentCharacterPreset() {
-            const titleInput = document.getElementById('charPresetTitleInput');
-            const rawName = titleInput?.value?.trim() || faceLockData?.charName?.trim() || `自訂角色 #${characterPresetsList.length + 1}`;
-            const roleStageIdx = PW_STAGES.findIndex(s => s.key === 'roles');
-            const selectedRoleNames = roleStageIdx >= 0
-                ? (pwState.sel[roleStageIdx] || []).map(k => PW_STAGES[roleStageIdx].items[k]?.z).filter(Boolean)
-                : [];
-
-            const activeOutfitsSnapshot = customOutfitsList
-                .filter(c => c.active)
-                .map(c => ({ z: c.z, e: c.e }));
-
-            const preset = {
-                id: 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                name: rawName,
-                savedAt: new Date().toLocaleDateString('zh-TW'),
-                faceLockData: {
-                    enabled: !!faceLockData.enabled,
-                    data: faceLockData.data || null,
-                    lockMode: faceLockData.lockMode || 'face-only',
-                    weight: faceLockData.weight || 0.85,
-                    charName: rawName,
-                    traitsZh: faceLockData.traitsZh || '',
-                    traitsEn: faceLockData.traitsEn || ''
-                },
-                bodyMetrics: {
-                    enabled: !!bodyMetricsEnabled,
-                    gender: bodyGender,
-                    age: bodyAge,
-                    includeGenderAge: !!includeGenderAgeInPrompt,
-                    height: bodyHeight,
-                    cup: bodyCup,
-                    bust: bodyBust,
-                    waist: bodyWaist,
-                    hip: bodyHip,
-                    includeCup: !!includeCupInPrompt,
-                    includeBwh: !!includeBwhInPrompt
-                },
-                customOutfits: activeOutfitsSnapshot,
-                workshopRoles: selectedRoleNames
-            };
-
-            characterPresetsList.unshift(preset);
-            saveCharacterPresetsStorage();
-            if (titleInput) titleInput.value = '';
-            renderCharacterPresetsCard();
-            showToast(`👤 已儲存角色卡：「${rawName}」`, 'success');
-        }
-
-        function applyCharacterPreset(presetId) {
-            const preset = characterPresetsList.find(p => p.id === presetId);
-            if (!preset) return;
-
-            if (preset.faceLockData) {
-                faceLockData = { ...faceLockData, ...preset.faceLockData };
-                initFaceLockUI();
-            }
-
-            if (preset.bodyMetrics) {
-                bodyMetricsEnabled = !!preset.bodyMetrics.enabled;
-                bodyGender = preset.bodyMetrics.gender ?? 'female';
-                bodyAge = preset.bodyMetrics.age ?? 24;
-                includeGenderAgeInPrompt = preset.bodyMetrics.includeGenderAge !== false;
-                bodyHeight = preset.bodyMetrics.height ?? 165;
-                bodyCup = preset.bodyMetrics.cup ?? 'C';
-                bodyBust = preset.bodyMetrics.bust ?? 84;
-                bodyWaist = preset.bodyMetrics.waist ?? 60;
-                bodyHip = preset.bodyMetrics.hip ?? 88;
-                includeCupInPrompt = preset.bodyMetrics.includeCup !== false;
-                includeBwhInPrompt = preset.bodyMetrics.includeBwh !== false;
-                initBodyMetricsUI();
-                updateBodyMetricsDisplay();
-            }
-
-            if (Array.isArray(preset.customOutfits)) {
-                customOutfitsList.forEach(c => { c.active = false; });
-                preset.customOutfits.forEach(po => {
-                    const existing = customOutfitsList.find(c => c.z === po.z);
-                    if (existing) {
-                        existing.active = true;
-                        existing.e = po.e || existing.e;
-                    } else {
-                        customOutfitsList.push({
-                            id: 'co_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                            z: po.z,
-                            e: po.e,
-                            active: true
-                        });
-                    }
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${key}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply OK' }] }] })
                 });
-                saveCustomOutfitsStorage();
-                syncCustomOutfitsToWorkshop();
-                renderCustomOutfitsCard();
-            }
-
-            if (Array.isArray(preset.workshopRoles) && preset.workshopRoles.length > 0) {
-                const roleStageIdx = PW_STAGES.findIndex(s => s.key === 'roles');
-                if (roleStageIdx >= 0) {
-                    const matchedIndices = preset.workshopRoles
-                        .map(zName => PW_STAGES[roleStageIdx].items.findIndex(it => it.z === zName))
-                        .filter(idx => idx >= 0);
-                    if (matchedIndices.length > 0) pwState.sel[roleStageIdx] = matchedIndices;
+                const data = await res.json();
+                if (!res.ok) {
+                    const msg = data?.error?.message || `HTTP ${res.status}`;
+                    showToast(`❌ 連線失敗：${msg}`, 'warning');
+                } else {
+                    showToast('✅ API Key 驗證成功！（若生圖仍失敗，請確認帳號已開啟生圖額度）', 'success');
                 }
-            }
-
-            pwRenderAll();
-            renderQuickRefineChips();
-            updatePromptPreview();
-            renderCharacterPresetsCard();
-            showToast(`⚡ 已一鍵套用角色卡：「${preset.name}」`, 'success');
-        }
-
-        function removeCharacterPreset(presetId, event) {
-            event?.stopPropagation();
-            characterPresetsList = characterPresetsList.filter(p => p.id !== presetId);
-            saveCharacterPresetsStorage();
-            renderCharacterPresetsCard();
-            showToast('已刪除該角色卡', 'info');
-        }
-
-        function renderCharacterPresetsCard() {
-            const container = document.getElementById('characterPresetsListContainer');
-            const badge = document.getElementById('charPresetCountBadge');
-            if (!container) return;
-
-            if (badge) badge.textContent = `${characterPresetsList.length} 張角色卡`;
-
-            if (characterPresetsList.length === 0) {
-                container.innerHTML = `<div class="col-span-full p-3 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center text-[11px] text-slate-400">尚未儲存任何角色卡。設定好長相、三圍或專屬服裝後，點擊上方「儲存目前角色設定」即可建立。</div>`;
-                return;
-            }
-
-            container.innerHTML = characterPresetsList.map(p => {
-                const hasImg = p.faceLockData && p.faceLockData.data;
-                const avatarHtml = hasImg
-                    ? `<img src="${p.faceLockData.data}" alt="${pwEsc(p.name)}" class="w-11 h-11 rounded-xl object-cover border border-indigo-200 shrink-0">`
-                    : `<div class="w-11 h-11 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-black text-base flex items-center justify-center shrink-0 shadow-2xs">${pwEsc(p.name.slice(0, 1))}</div>`;
-                const bm = p.bodyMetrics || {};
-                const metaParts = [
-                    p.faceLockData?.enabled ? '🔒 長相鎖定' : '',
-                    bm.enabled ? `${bm.height}cm · ${bm.cup}罩杯` : '',
-                    (p.customOutfits?.length || 0) > 0 ? `${p.customOutfits.length}件專屬服裝` : ''
-                ].filter(Boolean);
-
-                return `
-                    <div class="p-2.5 rounded-2xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-300 transition-all flex items-center gap-2.5">
-                        ${avatarHtml}
-                        <div class="min-w-0 flex-1">
-                            <div class="text-xs font-extrabold text-slate-900 truncate">${pwEsc(p.name)}</div>
-                            <div class="text-[10px] text-slate-500 truncate mt-0.5">${pwEsc(metaParts.join(' · ') || '基礎角色設定')}</div>
-                        </div>
-                        <div class="flex items-center gap-1 shrink-0">
-                            <button type="button" onclick="applyCharacterPreset('${p.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] shadow-2xs transition-all">
-                                ⚡ 套用
-                            </button>
-                            <button type="button" onclick="removeCharacterPreset('${p.id}', event)" class="w-6 h-6 rounded-lg text-slate-400 hover:bg-rose-500 hover:text-white flex items-center justify-center text-[10px] transition-colors" title="刪除角色卡">
-                                <i class="fa-solid fa-trash-can"></i>
-                            </button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // =========================================================================
-        // 5. FEATURE 5: MULTI-ROLE INTERACTION & SPATIAL FRAMING
-        // =========================================================================
-        const PW_MULTI_ROLE_RELATIONS = [
-            { id: 'side-by-side-smile', z: '並肩微笑合照', e: 'standing side by side smiling warmly at the camera, harmonious multi-character framing' },
-            { id: 'back-to-back', z: '背靠背酷炫站立', e: 'standing back-to-back with confident poses, dramatic dual-character composition' },
-            { id: 'face-to-face-chat', z: '面對面交談互動', e: 'facing each other in lively conversation, natural eye contact and expressive gestures' },
-            { id: 'walking-together', z: '並肩同行漫步', e: 'walking side by side together, candid dynamic movement and natural spacing' },
-            { id: 'looking-at-screen', z: '一起看手機／螢幕', e: 'leaning in close together looking at a glowing screen, cheerful shared moment' },
-            { id: 'dramatic-standoff', z: '左右分立對決張力', e: 'positioned on opposite sides in a dramatic standoff, intense cinematic tension' }
-        ];
-
-        function setPwMultiRoleRelation(relId) {
-            pwMultiRoleRelation = (pwMultiRoleRelation === relId) ? '' : relId;
-            renderPwMultiRoleBar();
-            pwRenderOut();
-            updatePromptPreview();
-        }
-
-        function renderPwMultiRoleBar() {
-            const bar = document.getElementById('pwMultiRoleBar');
-            const titleEl = document.getElementById('pwMultiRoleTitle');
-            const chipsEl = document.getElementById('pwMultiRoleChips');
-            if (!bar || !chipsEl) return;
-
-            const rolesIdx = PW_STAGES.findIndex(s => s.key === 'roles');
-            const selectedRoles = rolesIdx >= 0 ? (pwState.sel[rolesIdx] || []) : [];
-
-            if (selectedRoles.length < 2) {
-                bar.classList.add('hidden');
-                return;
-            }
-
-            bar.classList.remove('hidden');
-            if (titleEl) {
-                const names = selectedRoles.map(k => PW_STAGES[rolesIdx].items[k]?.z).filter(Boolean).join(' ＋ ');
-                titleEl.textContent = `👥 多角色同框（${names}）：選擇互動關係與站位`;
-            }
-
-            chipsEl.innerHTML = PW_MULTI_ROLE_RELATIONS.map(r => {
-                const active = pwMultiRoleRelation === r.id;
-                return `<button type="button" onclick="setPwMultiRoleRelation('${r.id}')" title="${pwEsc(r.e)}"
-                    class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${active ? 'bg-indigo-600 border-indigo-600 text-white shadow-2xs' : 'bg-white border-indigo-200 text-indigo-800 hover:border-indigo-400'}">
-                    ${pwEsc(r.z)}
-                </button>`;
-            }).join('');
-        }
-
-        // =========================================================================
-        // 6. FEATURE 6: Z-IMAGE POSTER LAYOUT & BRAND COLOR PALETTE
-        // =========================================================================
-        const ZIMAGE_POSTER_LAYOUTS = [
-            { id: 'top-headline', z: '上方留白大標題', e: 'clean negative space at the top for bold headline typography, main subject framed in lower two-thirds' },
-            { id: 'left-text-right-img', z: '左文右圖雙欄', e: 'split editorial poster layout with typography aligned cleanly on the left side and main visual subject on the right' },
-            { id: 'magazine-cover', z: '雜誌封面層次', e: 'high-fashion magazine cover layout, bold masthead title at top, balanced cover typography framing the subject' },
-            { id: 'bottom-cinema', z: '底部電影字幕區', e: 'cinematic widescreen framing with clean dark gradient at the bottom for crisp subtitle typography' },
-            { id: 'center-focus', z: '中心海報視覺聚焦', e: 'symmetrical poster composition with bold title integrated cleanly above and below the centered focal subject' }
-        ];
-
-        const ZIMAGE_COLOR_PALETTES = [
-            { id: 'tech-navy-gold', z: '科技藍金', colors: ['#0f172a', '#f59e0b'], e: 'deep navy blue and luminous champagne gold brand color palette' },
-            { id: 'warm-coral-cream', z: '暖陽橘白', colors: ['#f97316', '#fef3c7'], e: 'warm sunset coral orange and crisp cream white color palette' },
-            { id: 'morandi-sage', z: '莫蘭迪綠', colors: ['#6b8e78', '#e7e5e4'], e: 'muted sage green, warm sand beige and soft charcoal Morandi color palette' },
-            { id: 'dark-neon', z: '暗黑霓虹', colors: ['#09090b', '#06b6d4'], e: 'obsidian dark background with vibrant cyan and magenta neon accents' },
-            { id: 'editorial-bw-gold', z: '質感黑白金', colors: ['#18181b', '#eab308'], e: 'editorial monochrome black and white with subtle metallic gold highlights' }
-        ];
-
-        function setZImagePosterLayout(id) {
-            zImagePosterLayout = (zImagePosterLayout === id) ? '' : id;
-            renderPosterLayoutPaletteChips();
-            updatePromptPreview();
-        }
-
-        function setZImageColorPalette(id) {
-            zImageColorPalette = (zImageColorPalette === id) ? '' : id;
-            renderPosterLayoutPaletteChips();
-            updatePromptPreview();
-        }
-
-        function renderPosterLayoutPaletteChips() {
-            const box = document.getElementById('zImageLayoutPaletteBox');
-            if (box) box.classList.toggle('hidden', currentEngine !== 'z-image');
-
-            const layoutEl = document.getElementById('zImageLayoutChips');
-            if (layoutEl) {
-                layoutEl.innerHTML = ZIMAGE_POSTER_LAYOUTS.map(l => {
-                    const active = zImagePosterLayout === l.id;
-                    return `<button type="button" onclick="setZImagePosterLayout('${l.id}')" title="${pwEsc(l.e)}"
-                        class="px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${active ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs' : 'bg-white border-emerald-200 text-emerald-900 hover:border-emerald-400'}">
-                        ${pwEsc(l.z)}
-                    </button>`;
-                }).join('');
-            }
-
-            const paletteEl = document.getElementById('zImagePaletteChips');
-            if (paletteEl) {
-                paletteEl.innerHTML = ZIMAGE_COLOR_PALETTES.map(p => {
-                    const active = zImageColorPalette === p.id;
-                    return `<button type="button" onclick="setZImageColorPalette('${p.id}')" title="${pwEsc(p.e)}"
-                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${active ? 'bg-slate-900 border-slate-900 text-white shadow-2xs' : 'bg-white border-slate-200 text-slate-800 hover:border-emerald-400'}">
-                        <span class="inline-flex -space-x-1">
-                            <span class="w-2.5 h-2.5 rounded-full border border-white/80" style="background:${p.colors[0]}"></span>
-                            <span class="w-2.5 h-2.5 rounded-full border border-white/80" style="background:${p.colors[1]}"></span>
-                        </span>
-                        <span>${pwEsc(p.z)}</span>
-                    </button>`;
-                }).join('');
+            } catch (err) {
+                showToast(`❌ 網路錯誤：${err.message}`, 'warning');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '測試連線'; }
             }
         }
 
@@ -2029,7 +1878,7 @@
             });
         }
 
-        function buildCanvasPreviewDataUrl(variantIdx = 0, variantLabel = '') {
+        function buildCanvasPreviewDataUrl(variantIdx = 0, variantLabel = '', errorMessage = '') {
             const canvas = document.createElement('canvas');
             const aspectMeta = getAspectMeta(selectedAspect);
             const [w, h] = [aspectMeta.w, aspectMeta.h];
@@ -2132,7 +1981,80 @@
             ].filter(Boolean).join('   |   ');
             ctx.fillText(footerInfo || '雙引擎結構化視覺預演畫布', pad * 1.5, h - pad * 1.5);
 
+            if (errorMessage) {
+                ctx.fillStyle = 'rgba(225, 29, 72, 0.9)';
+                ctx.fillRect(pad * 1.5, h - pad * 4.2, w - pad * 3, Math.max(36, Math.round(h * 0.08)));
+                ctx.fillStyle = '#fff1f2';
+                ctx.font = `bold ${Math.max(14, Math.round(w * 0.015))}px "IBM Plex Mono", monospace`;
+                ctx.fillText(`API 錯誤原因：${String(errorMessage).slice(0, 72)}`, pad * 1.8, h - pad * 3.65);
+            }
+
             return canvas.toDataURL('image/png');
+        }
+
+        async function generateSingleZImageVariant(baseEnPrompt, variantIdx) {
+            const aspectMeta = getAspectMeta(selectedAspect);
+            const preset = BATCH_VARIANT_PRESETS[variantIdx] || BATCH_VARIANT_PRESETS[0];
+            const variantPrompt = variantIdx === 0
+                ? `${baseEnPrompt}, layout format: ${aspectMeta.id} (${aspectMeta.label})`
+                : `${baseEnPrompt.replace(/\s+--ar\s+\S+$/, '')}, ${preset.promptSuffix}, layout format: ${aspectMeta.id} (${aspectMeta.label}) --ar ${aspectMeta.apiRatio}`;
+
+            const apiKey = getGeminiApiKey();
+            if (!apiKey) {
+                if (variantIdx === 0) {
+                    showToast('⚠️ 尚未設定 API Key，請點右上角「設定 API Key」', 'warning');
+                }
+                return buildCanvasPreviewDataUrl(variantIdx, preset.label, '尚未填入 Gemini API Key（請點右上角設定）');
+            }
+
+            const parts = [{ text: variantPrompt }];
+            if (faceLockData.enabled && faceLockData.data && faceLockData.data.startsWith('data:image')) {
+                const b64 = faceLockData.data.split(',')[1];
+                const mime = faceLockData.data.match(/data:(.*?);/)?.[1] || 'image/png';
+                parts.push({ inlineData: { mimeType: mime, data: b64 } });
+            }
+            if (layoutColorRefData.data && layoutColorRefData.data.startsWith('data:image') && (layoutColorRefData.useColor || layoutColorRefData.useLayout)) {
+                const b64 = layoutColorRefData.data.split(',')[1];
+                const mime = layoutColorRefData.data.match(/data:(.*?);/)?.[1] || 'image/png';
+                parts.push({ inlineData: { mimeType: mime, data: b64 } });
+            }
+
+            // 依序嘗試可用的 Gemini 生圖模型，確保個人 API Key 與預覽環境皆可運作
+            const imageModels = [
+                'gemini-2.5-flash-image-preview',
+                'gemini-2.0-flash-exp-image-generation',
+                'gemini-3.1-flash-image'
+            ];
+            let lastErrMsg = '';
+
+            for (const modelName of imageModels) {
+                try {
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                    const res = await fetchWithRetry(apiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{ role: "user", parts }],
+                            generationConfig: {
+                                responseModalities: ["IMAGE", "TEXT"],
+                                imageConfig: { aspectRatio: aspectMeta.apiRatio }
+                            }
+                        })
+                    }, 0);
+                    const imgPart = res?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                    if (imgPart?.inlineData?.data) {
+                        return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
+                    }
+                    lastErrMsg = `${modelName}: 未回傳圖片（可能為安全審核攔截）`;
+                } catch (err) {
+                    lastErrMsg = `${modelName}: ${err?.message || '未知錯誤'}`;
+                }
+            }
+
+            if (variantIdx === 0) {
+                showToast(`❌ 生圖失敗：${lastErrMsg}`, 'warning');
+            }
+            return buildCanvasPreviewDataUrl(variantIdx, preset.label, lastErrMsg);
         }
 
         async function generateSingleZImageVariant(baseEnPrompt, variantIdx) {
@@ -2172,7 +2094,15 @@
                 if (imgPart?.inlineData?.data) {
                     return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
                 }
-            } catch (_) {}
+                if (variantIdx === 0) {
+                    showToast('⚠️ API 未回傳圖片（可能為內容審核或免費額度限制），已切換預演畫布', 'warning');
+                }
+            } catch (err) {
+                if (variantIdx === 0) {
+                    const msg = err?.message || '未知錯誤';
+                    showToast(`❌ 生圖失敗：${msg}`, 'warning');
+                }
+            }
 
             return buildCanvasPreviewDataUrl(variantIdx, preset.label);
         }
@@ -4628,8 +4558,12 @@ ${fullEnglishVideoPrompt}`;
             for (let i = 0; i <= retries; i++) {
                 try {
                     const res = await fetch(url, options);
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    return await res.json();
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        const errMsg = data?.error?.message || `HTTP ${res.status}`;
+                        throw new Error(errMsg);
+                    }
+                    return data;
                 } catch (err) {
                     if (i === retries) throw err;
                     await new Promise(r => setTimeout(r, 1000 * Math.pow(2, i)));
