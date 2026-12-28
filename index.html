@@ -98,6 +98,10 @@
 
             <!-- Global Project Actions -->
             <div class="flex items-center gap-2">
+                <button type="button" onclick="openApiKeyModal()" id="apiKeyStatusBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-all flex items-center gap-1.5" title="設定本機 Gemini API Key（僅存於此裝置瀏覽器）">
+                    <i class="fa-solid fa-key text-amber-600"></i>
+                    <span id="apiKeyStatusLabel" class="hidden sm:inline">設定 API Key</span>
+                </button>
                 <button type="button" onclick="openWorkshopDrawer()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 transition-all flex items-center gap-1.5">
                     <i class="fa-solid fa-sliders"></i>
                     <span class="hidden md:inline">提示詞工坊抽屜</span>
@@ -1059,6 +1063,39 @@
         </div>
     </div>
 
+    <!-- Local API Key Settings Modal -->
+    <div id="apiKeyModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-5 border border-slate-200 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+                    <i class="fa-solid fa-key text-amber-500"></i>
+                    <span>本機 Gemini API Key 設定</span>
+                </h3>
+                <button type="button" onclick="closeApiKeyModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold">✕</button>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+                發佈到 GitHub Pages 後，填入您自己的 <strong>Google Gemini API Key</strong> 即可在手機與電腦直接進行真實 AI 生圖、雙語擴寫與五官解析。金鑰<strong>僅儲存在您目前瀏覽器的本機空間</strong>，不會上傳至任何伺服器。
+            </p>
+            <div class="space-y-1.5">
+                <label for="localApiKeyInput" class="text-xs font-bold text-slate-700">Gemini API Key</label>
+                <input type="password" id="localApiKeyInput" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="AIzaSy...">
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+                <button type="button" onclick="clearLocalApiKey()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 font-bold text-xs transition-all">
+                    清除金鑰
+                </button>
+                <div class="flex items-center gap-2">
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition-all">
+                        申請免費 Key ↗
+                    </a>
+                    <button type="button" onclick="saveLocalApiKey()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all">
+                        儲存金鑰
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast Notification Container -->
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
@@ -1066,6 +1103,63 @@
         // =========================================================================
         // 1. GLOBAL STATE & DATASETS
         // =========================================================================
+        function getGeminiApiKey() {
+            try {
+                return (localStorage.getItem('user_gemini_api_key') || '').trim();
+            } catch (_) {
+                return '';
+            }
+        }
+
+        function updateApiKeyStatusUI() {
+            const hasKey = !!getGeminiApiKey();
+            const btn = document.getElementById('apiKeyStatusBtn');
+            const label = document.getElementById('apiKeyStatusLabel');
+            if (btn && label) {
+                if (hasKey) {
+                    btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-all flex items-center gap-1.5';
+                    label.textContent = 'API 已連線';
+                } else {
+                    btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-all flex items-center gap-1.5';
+                    label.textContent = '設定 API Key';
+                }
+            }
+        }
+
+        function openApiKeyModal() {
+            const input = document.getElementById('localApiKeyInput');
+            if (input) input.value = getGeminiApiKey();
+            document.getElementById('apiKeyModal')?.classList.remove('hidden');
+        }
+
+        function closeApiKeyModal() {
+            document.getElementById('apiKeyModal')?.classList.add('hidden');
+        }
+
+        function saveLocalApiKey() {
+            const val = document.getElementById('localApiKeyInput')?.value?.trim() || '';
+            try {
+                if (val) {
+                    localStorage.setItem('user_gemini_api_key', val);
+                    showToast('🔑 已儲存本機 Gemini API Key，現在可直接生成真實圖片！', 'success');
+                } else {
+                    localStorage.removeItem('user_gemini_api_key');
+                    showToast('已清除 API Key', 'info');
+                }
+            } catch (_) {}
+            updateApiKeyStatusUI();
+            closeApiKeyModal();
+        }
+
+        function clearLocalApiKey() {
+            try { localStorage.removeItem('user_gemini_api_key'); } catch (_) {}
+            const input = document.getElementById('localApiKeyInput');
+            if (input) input.value = '';
+            updateApiKeyStatusUI();
+            closeApiKeyModal();
+            showToast('已清除本機 API Key', 'info');
+        }
+
         let currentEngine = 'z-image'; // 'z-image' | 'minimax-h3'
         let selectedAspect = '16:9';
         const ASPECT_LAYOUT_OPTIONS = [
@@ -1505,7 +1599,7 @@
             if (useAI && !enVal) {
                 if (aiBtn) { aiBtn.disabled = true; aiBtn.innerText = '英譯中...'; }
                 try {
-                    const apiKey = "";
+                    const apiKey = getGeminiApiKey();
                     const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
                     const prompt = `Translate this Traditional Chinese character outfit, accessory, or prop into a concise, vivid English AI image prompt phrase (under 15 words, output ONLY the English phrase with no quotes or period):\n\n${zhVal}`;
                     const res = await fetchWithRetry(apiUrl, {
@@ -2049,7 +2143,7 @@
                 : `${baseEnPrompt.replace(/\s+--ar\s+\S+$/, '')}, ${preset.promptSuffix}, layout format: ${aspectMeta.id} (${aspectMeta.label}) --ar ${aspectMeta.apiRatio}`;
 
             try {
-                const apiKey = "";
+                const apiKey = getGeminiApiKey();
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
                 const parts = [{ text: variantPrompt }];
                 if (faceLockData.enabled && faceLockData.data && faceLockData.data.startsWith('data:image')) {
@@ -2420,7 +2514,7 @@
             if (btn) { btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>配音生成中...</span>`; }
 
             try {
-                const apiKey = "";
+                const apiKey = getGeminiApiKey();
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
                 const res = await fetchWithRetry(apiUrl, {
                     method: "POST",
@@ -3128,7 +3222,7 @@ Selected tags (English): ${b.text}
 Selected tags (Chinese): ${b.zh.join(", ")}`;
 
             try {
-                const apiKey = "";
+                const apiKey = getGeminiApiKey();
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
                 const res = await fetchWithRetry(apiUrl, {
                     method: "POST",
@@ -3362,7 +3456,7 @@ Selected tags (Chinese): ${b.zh.join(", ")}`;
             try {
                 const base64 = faceLockData.data.split(',')[1];
                 const mimeType = faceLockData.data.match(/data:(.*?);/)?.[1] || 'image/png';
-                const apiKey = "";
+                const apiKey = getGeminiApiKey();
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
                 const prompt = `Analyze this character portrait and extract key facial identity traits (face shape, eyes, nose, hairstyle, hair color, skin tone) for consistent AI image generation. Reply in JSON format: {"traitsZh": "繁體中文五官特徵簡述", "traitsEn": "concise English facial traits prompt"}`;
                 const res = await fetchWithRetry(apiUrl, {
@@ -4366,7 +4460,7 @@ ${fullEnglishVideoPrompt}`;
             if (btn) { btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>智能規劃中...</span>`; }
 
             try {
-                const apiKey = "";
+                const apiKey = getGeminiApiKey();
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
                 const prompt = `Refine and enrich this visual scene description in Traditional Chinese (keep all facts/numbers intact, make lighting, composition and atmosphere vivid in 1-2 sentences, output ONLY the enriched Traditional Chinese description):\n\n${raw}`;
                 const res = await fetchWithRetry(apiUrl, {
@@ -4555,6 +4649,7 @@ ${fullEnglishVideoPrompt}`;
             }
 
             // 2. Sync & render all subsystems
+            updateApiKeyStatusUI();
             syncCustomOutfitsToWorkshop();
             renderCommonConstraints();
             renderCustomOutfitsCard();
