@@ -2060,14 +2060,17 @@
         async function generateSingleZImageVariant(baseEnPrompt, variantIdx) {
             const aspectMeta = getAspectMeta(selectedAspect);
             const preset = BATCH_VARIANT_PRESETS[variantIdx] || BATCH_VARIANT_PRESETS[0];
+            const cleanEnPrompt = baseEnPrompt.replace(/\s+--ar\s+\S+$/, '').trim();
             const variantPrompt = variantIdx === 0
-                ? `${baseEnPrompt}, layout format: ${aspectMeta.id} (${aspectMeta.label})`
-                : `${baseEnPrompt.replace(/\s+--ar\s+\S+$/, '')}, ${preset.promptSuffix}, layout format: ${aspectMeta.id} (${aspectMeta.label}) --ar ${aspectMeta.apiRatio}`;
+                ? `${cleanEnPrompt}, layout format: ${aspectMeta.id} (${aspectMeta.label})`
+                : `${cleanEnPrompt}, ${preset.promptSuffix}, layout format: ${aspectMeta.id} (${aspectMeta.label})`;
 
-            try {
-                const apiKey = getGeminiApiKey();
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
-                const parts = [{ text: variantPrompt }];
+            const apiKey = getGeminiApiKey();
+            let lastErrMsg = '';
+
+            // 1. 若有設定 Gemini API Key，優先嘗試 Gemini 影像模型
+            if (apiKey) {
+                const parts = [{ text: `${variantPrompt} --ar ${aspectMeta.apiRatio}` }];
                 if (faceLockData.enabled && faceLockData.data && faceLockData.data.startsWith('data:image')) {
                     const b64 = faceLockData.data.split(',')[1];
                     const mime = faceLockData.data.match(/data:(.*?);/)?.[1] || 'image/png';
@@ -2079,32 +2082,66 @@
                     parts.push({ inlineData: { mimeType: mime, data: b64 } });
                 }
 
-                const res = await fetchWithRetry(apiUrl, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        contents: [{ role: "user", parts }],
-                        generationConfig: {
-                            responseModalities: ["IMAGE"],
-                            imageConfig: { aspectRatio: aspectMeta.apiRatio }
+                const imageModels = [
+                    'gemini-2.5-flash-image-preview',
+                    'gemini-2.0-flash-exp-image-generation',
+                    'gemini-3.1-flash-image'
+                ];
+
+                for (const modelName of imageModels) {
+                    try {
+                        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                        const res = await fetchWithRetry(apiUrl, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                contents: [{ role: "user", parts }],
+                                generationConfig: {
+                                    responseModalities: ["IMAGE", "TEXT"],
+                                    imageConfig: { aspectRatio: aspectMeta.apiRatio }
+                                }
+                            })
+                        }, 0);
+                        const imgPart = res?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                        if (imgPart?.inlineData?.data) {
+                            return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
                         }
-                    })
-                });
-                const imgPart = res?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-                if (imgPart?.inlineData?.data) {
-                    return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
-                }
-                if (variantIdx === 0) {
-                    showToast('⚠️ API 未回傳圖片（可能為內容審核或免費額度限制），已切換預演畫布', 'warning');
-                }
-            } catch (err) {
-                if (variantIdx === 0) {
-                    const msg = err?.message || '未知錯誤';
-                    showToast(`❌ 生圖失敗：${msg}`, 'warning');
+                        lastErrMsg = `${modelName}: 未回傳圖片`;
+                    } catch (err) {
+                        lastErrMsg = `${modelName}: ${err?.message || '未知錯誤'}`;
+                    }
                 }
             }
 
-            return buildCanvasPreviewDataUrl(variantIdx, preset.label);
+            // 2. 自動備援：切換至免費免 API Key 的 Pollinations.ai (Flux) 生圖引擎
+            try {
+                if (variantIdx === 0) {
+                    showToast('🆓 Gemini 無生圖額度，已自動切換免費 Flux 引擎生成真實圖片！', 'info');
+                }
+                const seed = Math.floor(Math.random() * 999999) + variantIdx * 137;
+                const w = Math.min(1024, Math.max(512, Math.round(aspectMeta.w / 64) * 64));
+                const h = Math.min(1024, Math.max(512, Math.round(aspectMeta.h / 64) * 64));
+                const encodedPrompt = encodeURIComponent(variantPrompt.slice(0, 900));
+                const pollUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${w}&height=${h}&seed=${seed}&nologo=true&model=flux`;
+
+                const loaded = await new Promise((resolve) => {
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    const timer = setTimeout(() => resolve(false), 35000);
+                    img.onload = () => { clearTimeout(timer); resolve(true); };
+                    img.onerror = () => { clearTimeout(timer); resolve(false); };
+                    img.src = pollUrl;
+                });
+
+                if (loaded) {
+                    return pollUrl;
+                }
+            } catch (_) {}
+
+            if (variantIdx === 0) {
+                showToast(`❌ 生圖失敗：${lastErrMsg || '免費引擎連線逾時'}`, 'warning');
+            }
+            return buildCanvasPreviewDataUrl(variantIdx, preset.label, lastErrMsg || '免費備援引擎連線逾時，請稍後再試');
         }
 
         function selectBatchVariant(idx) {
